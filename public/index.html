@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Page Pulse — vitals for any URL</title>
+<meta name="description" content="Enter a URL and get an instant vitals report: status, load time, title, meta description, heading and image checks, and word count." />
+<style>
+  :root{
+    --bg:#0a0f0e;
+    --panel:#111917;
+    --panel-raised:#151f1c;
+    --line:#22322c;
+    --text:#e7f2ee;
+    --muted:#7d968d;
+    --dim:#4d5f58;
+    --pulse:#3ddc84;
+    --pulse-dim:#1f6b45;
+    --warn:#e8b339;
+    --err:#e8564a;
+    --mono: ui-monospace, "SF Mono", "Menlo", "Consolas", "Liberation Mono", monospace;
+    --sans: -apple-system, "Segoe UI", "Inter", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin:0;
+    padding:0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height:100vh;
+  }
+
+  body{
+    background-image:
+      radial-gradient(circle at 15% 8%, rgba(61,220,132,0.05), transparent 45%),
+      radial-gradient(circle at 85% 92%, rgba(61,220,132,0.04), transparent 40%);
+  }
+
+  .wrap{
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 48px 20px 64px;
+  }
+
+  header.masthead{
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 18px;
+    margin-bottom: 28px;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .wordmark{
+    display:flex;
+    align-items:baseline;
+    gap: 10px;
+  }
+
+  .wordmark .dot{
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--pulse);
+    display:inline-block;
+    box-shadow: 0 0 10px 1px rgba(61,220,132,0.6);
+    animation: idleblip 2.4s ease-in-out infinite;
+    align-self:center;
+  }
+
+  @keyframes idleblip{
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  h1.wordmark-text{
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin: 0;
+  }
+
+  .tagline{
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+  }
+
+  .intake{
+    display:flex;
+    gap: 10px;
+    margin-bottom: 22px;
+  }
+
+  .intake input[type="text"]{
+    flex: 1;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 14px;
+    padding: 14px 16px;
+    border-radius: 6px;
+    outline: none;
+    transition: border-color 0.15s ease;
+  }
+
+  .intake input[type="text"]::placeholder{
+    color: var(--dim);
+  }
+
+  .intake input[type="text"]:focus{
+    border-color: var(--pulse-dim);
+  }
+
+  .intake input[type="text"]:focus-visible{
+    outline: 2px solid var(--pulse);
+    outline-offset: 1px;
+  }
+
+  button.analyze{
+    background: var(--pulse);
+    color: #06130c;
+    border: none;
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 0 22px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: transform 0.08s ease, background 0.15s ease;
+  }
+
+  button.analyze:hover:not(:disabled){ background: #4eeb95; }
+  button.analyze:active:not(:disabled){ transform: scale(0.97); }
+  button.analyze:focus-visible{ outline: 2px solid var(--pulse); outline-offset: 2px; }
+  button.analyze:disabled{ background: var(--pulse-dim); color: #0a1712; cursor: progress; }
+
+  /* --- Waveform signature panel --- */
+  .monitor{
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0;
+    margin-bottom: 22px;
+    overflow: hidden;
+  }
+
+  .monitor-strip{
+    position: relative;
+    height: 96px;
+    background:
+      repeating-linear-gradient(90deg, rgba(61,220,132,0.05) 0px, rgba(61,220,132,0.05) 1px, transparent 1px, transparent 24px);
+  }
+
+  .monitor-strip svg{ width: 100%; height: 100%; display:block; }
+
+  .monitor-strip .wave-path{
+    fill: none;
+    stroke: var(--pulse);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 0 4px rgba(61,220,132,0.5));
+  }
+
+  .monitor-strip.state-error .wave-path{
+    stroke: var(--err);
+    filter: drop-shadow(0 0 4px rgba(232,86,74,0.5));
+  }
+
+  .monitor-strip.state-analyzing .wave-path{
+    animation: sweep 1.1s linear infinite;
+  }
+
+  @keyframes sweep{
+    0% { stroke-dashoffset: 0; }
+    100% { stroke-dashoffset: -48; }
+  }
+
+  .monitor-readout{
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    padding: 10px 16px;
+    border-top: 1px solid var(--line);
+    min-height: 18px;
+  }
+
+  .monitor-readout.error{ color: var(--err); }
+  .monitor-readout.ok{ color: var(--pulse); }
+
+  /* --- Vitals grid --- */
+  .vitals{
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+
+  .vitals.visible{ opacity: 1; transform: translateY(0); }
+
+  .vital{
+    background: var(--panel);
+    padding: 16px 18px;
+  }
+
+  .vital.span-2{ grid-column: span 2; }
+
+  .vital .label{
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--dim);
+    margin-bottom: 6px;
+  }
+
+  .vital .value{
+    font-family: var(--mono);
+    font-size: 16px;
+    color: var(--text);
+    word-break: break-word;
+    line-height: 1.4;
+  }
+
+  .vital .value.flag{ color: var(--warn); }
+  .vital .value.good{ color: var(--pulse); }
+  .vital .value.bad{ color: var(--err); }
+  .vital .value.muted{ color: var(--dim); font-style: normal; }
+
+  footer{
+    margin-top: 40px;
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--dim);
+    letter-spacing: 0.03em;
+  }
+
+  footer a{
+    color: var(--muted);
+    text-decoration: none;
+    border-bottom: 1px dotted var(--dim);
+  }
+
+  footer a:hover{ color: var(--pulse); border-color: var(--pulse); }
+
+  @media (max-width: 520px){
+    .vitals{ grid-template-columns: 1fr; }
+    .vital.span-2{ grid-column: span 1; }
+    .intake{ flex-direction: column; }
+    button.analyze{ padding: 14px; }
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    .wordmark .dot{ animation: none; }
+    .monitor-strip.state-analyzing .wave-path{ animation: none; }
+    .vitals{ transition: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="masthead">
+      <div class="wordmark">
+        <span class="dot" aria-hidden="true"></span>
+        <h1 class="wordmark-text">Page&nbsp;Pulse</h1>
+      </div>
+      <div class="tagline">vitals for any URL</div>
+    </header>
+
+    <form class="intake" id="intake-form">
+      <label for="url-input" class="visually-hidden" style="position:absolute;left:-9999px;">Website URL</label>
+      <input
+        type="text"
+        id="url-input"
+        name="url"
+        placeholder="https://example.com"
+        autocomplete="off"
+        spellcheck="false"
+        inputmode="url"
+      />
+      <button type="submit" class="analyze" id="analyze-btn">Analyze</button>
+    </form>
+
+    <div class="monitor">
+      <div class="monitor-strip" id="monitor-strip">
+        <svg viewBox="0 0 400 96" preserveAspectRatio="none">
+          <path class="wave-path" id="wave-path" d="" />
+        </svg>
+      </div>
+      <div class="monitor-readout" id="monitor-readout">Waiting for a URL to check.</div>
+    </div>
+
+    <section class="vitals" id="vitals" aria-live="polite">
+      <div class="vital span-2">
+        <div class="label">Title</div>
+        <div class="value" id="v-title">—</div>
+      </div>
+      <div class="vital span-2">
+        <div class="label">Meta Description</div>
+        <div class="value" id="v-meta">—</div>
+      </div>
+      <div class="vital">
+        <div class="label">HTTP Status</div>
+        <div class="value" id="v-status">—</div>
+      </div>
+      <div class="vital">
+        <div class="label">Response Time</div>
+        <div class="value" id="v-time">—</div>
+      </div>
+      <div class="vital">
+        <div class="label">H1 Count</div>
+        <div class="value" id="v-h1">—</div>
+      </div>
+      <div class="vital">
+        <div class="label">Images Without Alt</div>
+        <div class="value" id="v-alt">—</div>
+      </div>
+      <div class="vital span-2">
+        <div class="label">Word Count</div>
+        <div class="value" id="v-words">—</div>
+      </div>
+    </section>
+
+    <footer>
+      Built for <a href="https://digitalheroesco.com" target="_blank" rel="noopener noreferrer">Digital Heroes Training Task</a>
+    </footer>
+  </div>
+
+<script>
+(function(){
+  const form = document.getElementById('intake-form');
+  const input = document.getElementById('url-input');
+  const btn = document.getElementById('analyze-btn');
+  const strip = document.getElementById('monitor-strip');
+  const wavePath = document.getElementById('wave-path');
+  const readout = document.getElementById('monitor-readout');
+  const vitals = document.getElementById('vitals');
+
+  const fields = {
+    status: document.getElementById('v-status'),
+    time: document.getElementById('v-time'),
+    title: document.getElementById('v-title'),
+    meta: document.getElementById('v-meta'),
+    h1: document.getElementById('v-h1'),
+    alt: document.getElementById('v-alt'),
+    words: document.getElementById('v-words'),
+  };
+
+  function flatLine(){
+    wavePath.setAttribute('d', 'M0,48 L400,48');
+    wavePath.removeAttribute('stroke-dasharray');
+  }
+
+  function sweepLine(){
+    // Idle scanning dash while a request is in flight.
+    wavePath.setAttribute('d', 'M0,48 L400,48');
+    wavePath.setAttribute('stroke-dasharray', '10 14');
+  }
+
+  // Draws an EKG-style spike whose sharpness/frequency reflects response time.
+  // Fast responses -> tight, frequent spikes. Slow responses -> broad, sparse waves.
+  function pulseLine(responseMs){
+    const clamped = Math.max(20, Math.min(responseMs, 4000));
+    const spikeCount = Math.round(3 + (1 - clamped / 4000) * 5); // 3 (slow) .. 8 (fast)
+    const segment = 400 / spikeCount;
+    let d = 'M0,48';
+    for (let i = 0; i < spikeCount; i++){
+      const x0 = i * segment;
+      const peakX = x0 + segment * 0.5;
+      const height = 34;
+      d += ` L${(x0 + segment*0.28).toFixed(1)},48`;
+      d += ` L${(peakX - segment*0.08).toFixed(1)},${48 - height}`;
+      d += ` L${(peakX + segment*0.08).toFixed(1)},${48 + height*0.6}`;
+      d += ` L${(x0 + segment*0.72).toFixed(1)},48`;
+    }
+    d += ' L400,48';
+    wavePath.removeAttribute('stroke-dasharray');
+    wavePath.setAttribute('d', d);
+  }
+
+  function setState(state){
+    strip.classList.remove('state-analyzing', 'state-error');
+    if (state) strip.classList.add(state);
+  }
+
+  function setReadout(text, kind){
+    readout.textContent = text;
+    readout.classList.remove('error', 'ok');
+    if (kind) readout.classList.add(kind);
+  }
+
+  function resetVitals(){
+    vitals.classList.remove('visible');
+    Object.values(fields).forEach(el => { el.textContent = '—'; el.className = 'value'; });
+  }
+
+  function showVitals(report){
+    fields.status.textContent = String(report.status);
+    fields.status.className = 'value ' + (report.status >= 200 && report.status < 400 ? 'good' : report.status >= 400 ? 'bad' : '');
+
+    fields.time.textContent = report.responseTime;
+
+    fields.title.textContent = report.title || 'Not found';
+    fields.title.className = 'value ' + (report.title ? '' : 'muted');
+
+    fields.meta.textContent = report.metaDescription || 'Not found';
+    fields.meta.className = 'value ' + (report.metaDescription ? '' : 'muted');
+
+    fields.h1.textContent = String(report.h1Count);
+    fields.h1.className = 'value ' + (report.h1Count === 1 ? 'good' : 'flag');
+
+    fields.alt.textContent = String(report.imagesWithoutAlt);
+    fields.alt.className = 'value ' + (report.imagesWithoutAlt === 0 ? 'good' : 'flag');
+
+    fields.words.textContent = report.wordCount.toLocaleString();
+
+    vitals.classList.add('visible');
+  }
+
+  async function analyze(rawUrl){
+    resetVitals();
+    setState('state-analyzing');
+    sweepLine();
+    setReadout('Checking ' + rawUrl + ' …');
+    btn.disabled = true;
+
+    try {
+      const res = await fetch('/analyze?url=' + encodeURIComponent(rawUrl));
+      const data = await res.json();
+
+      if (!res.ok) {
+        setState('state-error');
+        flatLine();
+        setReadout(data.error || 'Something went wrong.', 'error');
+        return;
+      }
+
+      const ms = parseInt(data.responseTime, 10) || 0;
+      setState(null);
+      pulseLine(ms);
+      setReadout('Read complete — ' + data.responseTime, 'ok');
+      showVitals(data);
+    } catch (err) {
+      setState('state-error');
+      flatLine();
+      setReadout('Could not reach the server. Please try again.', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    const val = input.value.trim();
+    if (!val) {
+      setState('state-error');
+      flatLine();
+      setReadout('Please enter a valid URL.', 'error');
+      resetVitals();
+      return;
+    }
+    analyze(val);
+  });
+
+  flatLine();
+})();
+</script>
+</body>
+</html>
